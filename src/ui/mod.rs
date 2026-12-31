@@ -6,12 +6,11 @@ use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use self::draw::{ALPHA_PAD, RECENT_SLOTS};
+use self::draw::RECENT_SLOTS;
 use crate::color::{Color, Format, Hsv, PickerState};
 use crate::pick::{self, Capabilities, PickOutcome};
 
@@ -424,8 +423,8 @@ impl Ui {
 
     fn set_alpha_position(&self, x: f64) {
         let w = f64::from(self.alpha.width().max(1));
-        let usable = (w - ALPHA_PAD * 2.0).max(1.0);
-        let alpha = ((x - ALPHA_PAD) / usable).clamp(0.0, 1.0);
+        let h = f64::from(self.alpha.height().max(1));
+        let alpha = draw::alpha_at_position(x, w, h);
         self.state
             .borrow_mut()
             .set_alpha_percent(alpha as f32 * 100.0);
@@ -464,17 +463,11 @@ impl Ui {
         }
         self.picking.set(true);
         self.pick_button.set_sensitive(false);
-        self.window.set_visible(false);
 
         let capabilities = self.capabilities.get();
         let weak = Rc::downgrade(self);
         run_task(
-            move || {
-                // Give the compositor a moment to present the desktop without
-                // our window before the frozen screen is captured.
-                std::thread::sleep(Duration::from_millis(110));
-                pick::pick(capabilities)
-            },
+            move || pick::pick(capabilities),
             move |outcome| {
                 if let Some(ui) = weak.upgrade() {
                     ui.finish_pick(outcome);

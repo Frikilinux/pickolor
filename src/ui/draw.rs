@@ -10,8 +10,28 @@ use cairo::{Context, FontSlant, FontWeight, LinearGradient};
 
 use crate::color::{Color, Hsv, PickerState, nearest_name};
 
-/// Horizontal padding of the opacity strip, leaving room for the knob.
-pub(super) const ALPHA_PAD: f64 = 10.0;
+fn alpha_knob_radius(height: f64) -> f64 {
+    (height * 0.5 - 5.0).clamp(7.0, 10.0)
+}
+
+/// Center x of the opacity knob for `alpha` in `[0, 1]`. The knob travels
+/// between the two rounded ends of the track so it never leaves the content
+/// bounds.
+pub(super) fn alpha_knob_center(width: f64, height: f64, alpha: f64) -> f64 {
+    let r = alpha_knob_radius(height);
+    let usable = (width - 2.0 * r).max(0.0);
+    r + alpha.clamp(0.0, 1.0) * usable
+}
+
+/// Inverse of [`alpha_knob_center`]: maps a pointer x to alpha in `[0, 1]`.
+pub(super) fn alpha_at_position(x: f64, width: f64, height: f64) -> f64 {
+    let r = alpha_knob_radius(height);
+    let usable = width - 2.0 * r;
+    if usable <= 0.0 {
+        return 0.0;
+    }
+    ((x - r) / usable).clamp(0.0, 1.0)
+}
 
 fn rgb(color: Color) -> (f64, f64, f64) {
     (f64::from(color.r), f64::from(color.g), f64::from(color.b))
@@ -290,12 +310,12 @@ pub(super) fn hue_strip(cr: &Context, width: i32, height: i32, state: &PickerSta
 pub(super) fn alpha_strip(cr: &Context, width: i32, height: i32, state: &PickerState) {
     let w = f64::from(width);
     let h = f64::from(height);
-    if w < ALPHA_PAD * 2.0 + 8.0 || h < 12.0 {
+    if w < 20.0 || h < 12.0 {
         return;
     }
-    let bar_x = ALPHA_PAD;
-    let bar_w = w - ALPHA_PAD * 2.0;
-    let bar_h = (h - 12.0).clamp(10.0, 18.0);
+    let bar_x = 0.0;
+    let bar_w = w;
+    let bar_h = (h * 0.5).clamp(10.0, 14.0).min(h - 6.0);
     let bar_y = (h - bar_h) * 0.5;
 
     let (r, g, b) = rgb(state.color);
@@ -308,15 +328,22 @@ pub(super) fn alpha_strip(cr: &Context, width: i32, height: i32, state: &PickerS
         let _ = cr.paint();
     });
 
-    rounded_rect(cr, bar_x, bar_y, bar_w, bar_h, bar_h * 0.5);
+    rounded_rect(
+        cr,
+        bar_x + 0.5,
+        bar_y + 0.5,
+        bar_w - 1.0,
+        bar_h - 1.0,
+        bar_h * 0.5 - 0.5,
+    );
     cr.set_source_rgba(0.0, 0.0, 0.0, 0.2);
     cr.set_line_width(1.0);
     let _ = cr.stroke();
 
     let alpha = f64::from(state.color.a.clamp(0.0, 1.0));
-    let kx = bar_x + alpha * bar_w;
+    let kx = alpha_knob_center(w, h, alpha);
     let ky = h * 0.5;
-    let knob_r = (h * 0.5 - 1.5).clamp(7.0, 10.0);
+    let knob_r = alpha_knob_radius(h);
 
     cr.new_path();
     cr.arc(kx, ky, knob_r + 1.5, 0.0, TAU);
@@ -437,6 +464,23 @@ mod tests {
             }
         }
         assert!(partial > 20, "expected antialiased corner pixels");
+    }
+
+    #[test]
+    fn alpha_knob_stays_inside_track() {
+        let (w, h) = (200.0, 30.0);
+        let r = alpha_knob_radius(h);
+        assert_eq!(alpha_knob_center(w, h, 0.0), r);
+        assert_eq!(alpha_knob_center(w, h, 1.0), w - r);
+        assert_eq!(alpha_knob_center(w, h, -1.0), r);
+        assert_eq!(alpha_knob_center(w, h, 2.0), w - r);
+        assert_eq!(alpha_at_position(0.0, w, h), 0.0);
+        assert_eq!(alpha_at_position(w, w, h), 1.0);
+        for step in 0..=10 {
+            let alpha = f64::from(step) / 10.0;
+            let x = alpha_knob_center(w, h, alpha);
+            assert!((alpha_at_position(x, w, h) - alpha).abs() < 1e-9);
+        }
     }
 
     #[test]

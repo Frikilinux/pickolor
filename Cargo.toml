@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
 description = "A fast Wayland color picker with a modern GTK4 + libadwaita interface"
-license = "MIT"
+license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
